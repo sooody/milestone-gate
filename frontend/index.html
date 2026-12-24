@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MilestoneGate — grant milestones accepted by validator consensus</title>
+<style>
+  /* paper-and-ink look, deliberately not another dark dashboard */
+  :root { --paper:#f6f1e7; --ink:#211d16; --mut:#6f675a; --acc:#c2410c; --ok:#166534; --bad:#b91c1c; --card:#fffdf8; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink);
+         font-family: ui-sans-serif, system-ui, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 18px 72px; }
+  h1 { font-family: Georgia, 'Times New Roman', serif; font-size: 40px;
+       letter-spacing:-.5px; margin: 0 0 4px; }
+  h2 { font-family: Georgia, serif; font-size: 21px; margin: 0 0 6px; }
+  .stamp { display:inline-block; border:2px solid var(--acc); color:var(--acc);
+           padding:2px 10px; border-radius:4px; font-size:12px; font-weight:700;
+           letter-spacing:1.5px; transform: rotate(-2deg); margin-bottom:14px; }
+  .sub { color: var(--mut); line-height: 1.6; }
+  .card { background:var(--card); border:2px solid var(--ink); border-radius:6px;
+          box-shadow: 5px 5px 0 rgba(33,29,22,.9); padding:22px; margin-top:26px; }
+  label { display:block; font-size:13px; font-weight:600; margin:16px 0 6px; }
+  input, textarea { width:100%; background:#fff; color:var(--ink);
+          border:1.5px solid var(--ink); border-radius:4px; padding:10px 12px; font:inherit; }
+  input:focus, textarea:focus { outline:2px solid var(--acc); outline-offset:1px; }
+  button { background:var(--acc); color:#fff7ed; border:2px solid var(--ink); border-radius:4px;
+           padding:10px 18px; font-weight:700; cursor:pointer; margin-top:16px;
+           box-shadow: 3px 3px 0 rgba(33,29,22,.9); }
+  button:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 rgba(33,29,22,.9); }
+  button.secondary { background:transparent; color:var(--ink); }
+  button:disabled { opacity:.55; cursor:wait; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  .milestone { border-top:2px dashed #d8cfbc; padding:16px 2px 6px; margin-top:14px; }
+  .tag { font-size:12px; font-weight:700; letter-spacing:.5px; padding:2px 9px;
+         border:1.5px solid var(--ink); border-radius:99px; background:#fff; }
+  .ok { color:var(--ok); } .rej { color:var(--bad); }
+  #log { white-space:pre-wrap; font-family:ui-monospace, monospace; font-size:13px;
+         color:var(--mut); margin-top:20px; }
+  a { color:var(--acc); }
+</style>
+</head>
+<body>
+<main>
+  <span class="stamp">STUDIO TESTNET</span>
+  <h1>MilestoneGate</h1>
+  <p class="sub">Funders escrow GEN for a plain-language milestone. The builder submits a
+  public evidence URL (repository, release, docs, demo); GenLayer validators fetch it,
+  judge it against the immutable spec, and reach consensus.
+  <b>ACCEPTED</b> pays the builder automatically. <b>REJECTED</b> reopens the milestone
+  for resubmission. No review committee, no moved goalposts, no payment for vaporware.</p>
+
+  <div class="card">
+    <div class="row">
+      <button id="connect">Connect wallet</button>
+      <span id="account" class="sub">Not connected (GenLayer Studio testnet)</span>
+    </div>
+    <p class="sub">Contract: <a id="contractLink" target="_blank" rel="noreferrer"></a></p>
+    <p class="sub" id="stats"></p>
+  </div>
+
+  <div class="card">
+    <h2>Fund a milestone (funder)</h2>
+    <label>Builder address</label>
+    <input id="builder" placeholder="0x…" />
+    <label>Title</label>
+    <input id="title" placeholder="Ship v1.0 of the indexer" />
+    <label>Acceptance spec (plain language, immutable once funded)</label>
+    <textarea id="spec" rows="4" placeholder="The evidence page must show a tagged v1.0.0 release, installation instructions, and a benchmark table with at least 1,000 blocks/sec."></textarea>
+    <label>Escrow amount (GEN)</label>
+    <input id="amount" type="number" step="0.01" value="0.05" />
+    <label>Deadline (ISO-8601 UTC)</label>
+    <input id="deadline" value="2027-03-31T00:00:00Z" />
+    <button id="create">Escrow milestone</button>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Milestones</h2>
+      <button id="refresh" class="secondary">Refresh</button>
+    </div>
+    <div id="milestones"><p class="sub">Loading…</p></div>
+  </div>
+
+  <div id="log"></div>
+</main>
+
+<script type="module">
+import { createClient } from "https://esm.sh/genlayer-js@latest";
+import { studionet } from "https://esm.sh/genlayer-js@latest/chains";
+
+const CONTRACT = "0x0989Cf49a3bb3D78Ad22aBEcdB7E35E51CC3f1Bb";
+const EXPLORER = "https://explorer-studio.genlayer.com";
+document.getElementById("contractLink").textContent = CONTRACT;
+document.getElementById("contractLink").href = `${EXPLORER}/address/${CONTRACT}`;
+
+const logEl = document.getElementById("log");
+const log = (m) => { logEl.textContent += m + "\n"; };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let client = createClient({ chain: studionet });
+let account = null;
+
+async function waitLifecycle(hash, label) {
+  // Full GenLayer tx lifecycle: submitted -> pending -> accepted/decided -> finalized.
+  log(`${label} submitted: ${hash}`);
+  log(`  explorer: ${EXPLORER}/tx/${hash}`);
+  const receipt = await client.waitForTransactionReceipt({
+    hash, status: "ACCEPTED", interval: 4000, retries: 60,
+  });
+  log(`${label} accepted/decided by validator consensus.`);
+  client.waitForTransactionReceipt({ hash, status: "FINALIZED", interval: 8000, retries: 60 })
+    .then(() => log(`${label} finalized.`))
+    .catch(() => log(`${label}: finalization still pending (appeal window).`));
+  return receipt;
+}
+
+async function send(label, functionName, args, value = 0n) {
+  if (!account) { log("Connect a wallet first."); return false; }
+  try {
+    const hash = await client.writeContract({ address: CONTRACT, functionName, args, value });
+    await waitLifecycle(hash, label);
+    await refresh();
+    return true;
+  } catch (e) {
+    log(`${label} failed: ${e.message || e}`);
+    return false;
+  }
+}
+
+document.getElementById("connect").onclick = async () => {
+  if (!window.ethereum) { log("No injected wallet found. Install MetaMask or use the demo script."); return; }
+  const [address] = await window.ethereum.request({ method: "eth_requestAccounts" });
+  account = address;
+  client = createClient({ chain: studionet, account: address, provider: window.ethereum });
+  document.getElementById("account").textContent = `Connected: ${address}`;
+  await refresh();
+};
+
+document.getElementById("create").onclick = async (ev) => {
+  ev.target.disabled = true;
+  const gen = parseFloat(document.getElementById("amount").value);
+  await send("create_milestone", "create_milestone", [
+    document.getElementById("builder").value.trim(),
+    document.getElementById("title").value.trim(),
+    document.getElementById("spec").value.trim(),
+    document.getElementById("deadline").value.trim(),
+  ], BigInt(Math.round(gen * 1e18)));
+  ev.target.disabled = false;
+};
+
+async function refresh() {
+  const el = document.getElementById("milestones");
+  try {
+    const [milestones, stats] = await Promise.all([
+      client.readContract({ address: CONTRACT, functionName: "list_milestones", args: [] }),
+      client.readContract({ address: CONTRACT, functionName: "stats", args: [] }),
+    ]);
+    document.getElementById("stats").textContent =
+      `${stats.milestones_created} milestones · ${(Number(stats.total_escrowed_wei) / 1e18)} GEN escrowed · ` +
+      `${(Number(stats.total_paid_out_wei) / 1e18)} GEN paid to builders`;
+    if (!milestones.length) { el.innerHTML = '<p class="sub">No milestones yet.</p>'; return; }
+    el.innerHTML = "";
+    for (const m of milestones) {
+      const div = document.createElement("div");
+      div.className = "milestone";
+      const verdict = m.last_verdict
+        ? `<span class="tag ${m.last_verdict === "ACCEPTED" ? "ok" : "rej"}">${esc(m.last_verdict)}</span>` : "";
+      const evidence = m.evidence_url
+        ? `Evidence: <a href="${esc(m.evidence_url)}" target="_blank" rel="noreferrer">${esc(m.evidence_url)}</a><br>` : "";
+      div.innerHTML = `
+        <div class="row"><b>#${m.id} ${esc(m.title)}</b>
+          <span class="tag">${esc(m.status)}</span>${verdict}
+          <span class="sub">${Number(m.amount_wei) / 1e18} GEN · attempts: ${m.attempts}/${m.max_attempts}</span></div>
+        <p class="sub">Spec: ${esc(m.spec)}<br>${evidence}
+        Funder ${esc(m.funder)} → Builder ${esc(m.builder)} · deadline ${esc(m.deadline)}</p>`;
+
+      if (m.status === "funded" || m.status === "submitted") {
+        const input = document.createElement("input");
+        input.placeholder = "Evidence URL (builder only) — repo / release / docs / demo";
+        input.value = m.evidence_url || "";
+        const submitBtn = document.createElement("button");
+        submitBtn.className = "secondary";
+        submitBtn.textContent = m.status === "submitted" ? "Update evidence" : "Submit evidence";
+        submitBtn.onclick = async () => {
+          submitBtn.disabled = true;
+          await send(`submit_evidence #${m.id}`, "submit_evidence", [m.id, input.value.trim()]);
+          submitBtn.disabled = false;
+        };
+        div.append(input, submitBtn);
+      }
+      if (m.status === "submitted") {
+        const verifyBtn = document.createElement("button");
+        verifyBtn.textContent = "Trigger validator verification";
+        verifyBtn.onclick = async () => {
+          verifyBtn.disabled = true; verifyBtn.textContent = "Validators judging evidence…";
+          await send(`verify_milestone #${m.id}`, "verify_milestone", [m.id]);
+          verifyBtn.disabled = false; verifyBtn.textContent = "Trigger validator verification";
+        };
+        div.appendChild(verifyBtn);
+      }
+      if (m.status === "funded" || m.status === "submitted") {
+        const reclaimBtn = document.createElement("button");
+        reclaimBtn.className = "secondary";
+        reclaimBtn.textContent = "Reclaim after deadline (funder)";
+        reclaimBtn.onclick = async () => {
+          reclaimBtn.disabled = true;
+          await send(`reclaim_milestone #${m.id}`, "reclaim_milestone", [m.id]);
+          reclaimBtn.disabled = false;
+        };
+        div.appendChild(reclaimBtn);
+      }
+      el.appendChild(div);
+    }
+  } catch (e) {
+    el.innerHTML = `<p class="sub">Could not load milestones: ${esc(e.message || e)}</p>`;
+  }
+}
+document.getElementById("refresh").onclick = refresh;
+refresh();
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+{
+  "network": "GenLayer Studio (studionet)",
+  "steps": {
+    "create_milestone_1": "0x32feca2c08b7da87d9a24b563d5bb0bb7fe357ca85d3fdd5fc330e22f1af7393",
+    "submit_evidence_1": "0x574de88de01467ec7d7e5de589c85fa122af9f4948c4f570d66745beddea7cc7",
+    "verify_milestone_1": "0x0b908b7cf78817bf36a4a68394d9c0b711a0590d2d8a264d5d97f922183df095",
+    "create_milestone_2": "0x717ff91602ed847ada18423986f7d6b1cfe9ff74fbd02d1e9b7148cae7742ad1",
+    "submit_evidence_2_wrong": "0x8ed98ec4a8ded1182ab4462a1cfed59e977f50aef26893441546d5b0c0910f48",
+    "verify_milestone_2_rejected": "0x4438ccb6da8aaaae8eba9d4609e756a5437162664a1dd7298f5ecbb705a68473",
+    "submit_evidence_2_fixed": "0x3b0fbe87ec4f305aa6f2cfef6d8a54e4f3851d1cc2aeedeb27cac2d6515b99a2",
+    "verify_milestone_2_accepted": "0x9d9c4fc3796cbd6a46903bb9405de90cdf7bddb793da532220bc2f282c98f358"
+  },
+  "deploy_tx": "0xacd1215fd6b3581ffc481f47ed0a57a67bbe06ec6f8d9b5aeaf5ac9465e9c5ea",
+  "contract": "0x0989Cf49a3bb3D78Ad22aBEcdB7E35E51CC3f1Bb",
+  "explorer": "https://explorer-studio.genlayer.com/address/0x0989Cf49a3bb3D78Ad22aBEcdB7E35E51CC3f1Bb",
+  "demo_results": {
+    "milestone_1_status": "accepted",
+    "milestone_1_verdict": "ACCEPTED",
+    "milestone_2_first_verdict": "REJECTED",
+    "milestone_2_status": "accepted",
+    "milestone_2_verdict": "ACCEPTED",
+    "milestone_2_attempts": 2,
+    "stats": {
+      "milestones_created": 2,
+      "total_escrowed_wei": "0",
+      "total_paid_out_wei": "20000000000000000",
+      "total_reclaimed_wei": "0"
+    },
+    "evidence_url": "https://raw.githubusercontent.com/sooody/uptime-bond/main/README.md",
+    "note": "Demo wallet acts as both funder and builder; testnet GEN only."
+  }
+}
